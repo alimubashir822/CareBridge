@@ -1,0 +1,204 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Organization {
+  id        String    @id @default(uuid())
+  name      String
+  location  String
+  createdAt DateTime  @default(now())
+  users     User[]
+  payments  Payment[]
+}
+
+model User {
+  id             String        @id @default(uuid())
+  email          String        @unique
+  name           String
+  role           String        // ADMIN, NURSE, CAREGIVER, FAMILY, SENIOR
+  avatar         String?       // Profile picture url or emoji
+  createdAt      DateTime      @default(now())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  
+  // Relations
+  seniorProfile    Senior?       @relation("SeniorUser")
+  familyProfile    FamilyMember? @relation("FamilyUser")
+  caregiverProfile Caregiver?    @relation("CaregiverUser")
+  
+  notifications    Notification[]
+  auditLogs        AuditLog[]    @relation("UserAuditLogs")
+}
+
+model Senior {
+  id                    String         @id @default(uuid())
+  userId                String         @unique
+  user                  User           @relation("SeniorUser", fields: [userId], references: [id], onDelete: Cascade)
+  dob                   String
+  allergies             String?        // Comma separated
+  bloodType             String?
+  conditions            String?        // Comma separated
+  emergencyContactName  String
+  emergencyContactPhone String
+  
+  // Relations
+  primaryCaregiverId    String?
+  primaryCaregiver      Caregiver?     @relation("PrimaryCaregiver", fields: [primaryCaregiverId], references: [id])
+  
+  familyMembers         FamilyMember[]
+  appointments          Appointment[]
+  carePlans             CarePlan[]
+  medications           Medication[]
+  dailyWellness         DailyWellness[]
+  careNotes             CareNote[]
+  documents             Document[]
+}
+
+model FamilyMember {
+  id           String @id @default(uuid())
+  userId       String @unique
+  user         User   @relation("FamilyUser", fields: [userId], references: [id], onDelete: Cascade)
+  relationship String // e.g., Daughter, Son, Spouse
+  seniorId     String
+  senior       Senior @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+}
+
+model Caregiver {
+  id             String        @id @default(uuid())
+  userId         String        @unique
+  user           User          @relation("CaregiverUser", fields: [userId], references: [id], onDelete: Cascade)
+  certification  String?       // e.g., CNA, RN, HHA
+  notes          String?
+  
+  // Relations
+  seniors        Senior[]      @relation("PrimaryCaregiver")
+  appointments   Appointment[]
+  careNotes      CareNote[]
+}
+
+model Appointment {
+  id          String   @id @default(uuid())
+  seniorId    String
+  senior      Senior   @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  date        DateTime
+  type        String   // CARE_VISIT, MEDICAL, THERAPY, TRANSPORT
+  status      String   // SCHEDULED, COMPLETED, CANCELLED
+  caregiverId String?
+  caregiver   Caregiver? @relation(fields: [caregiverId], references: [id])
+}
+
+model CarePlan {
+  id             String   @id @default(uuid())
+  seniorId       String
+  senior         Senior   @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  morningTasks   String   // Comma-separated or JSON list of tasks
+  afternoonTasks String   // Comma-separated or JSON list of tasks
+  eveningTasks   String   // Comma-separated or JSON list of tasks
+  updatedAt      DateTime @updatedAt
+}
+
+model Medication {
+  id             String          @id @default(uuid())
+  seniorId       String
+  senior         Senior          @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  name           String
+  dosage         String
+  frequency      String          // e.g., "Daily", "Twice a day"
+  instructions   String?
+  stock          Int             @default(30)
+  refillAlertAt  Int             @default(5)
+  logs           MedicationLog[]
+}
+
+model MedicationLog {
+  id           String     @id @default(uuid())
+  medicationId String
+  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  timestamp    DateTime   @default(now())
+  status       String     // TAKEN, MISSED, DELAYED
+  loggedBy     String     // Name or Role of person logging
+}
+
+model DailyWellness {
+  id          String   @id @default(uuid())
+  seniorId    String
+  senior      Senior   @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  date        DateTime @default(now())
+  mood        String   // Positive, Neutral, Negative
+  sleepHours  Float
+  hydrationMl Int
+  systolicBP  Int
+  diastolicBP Int
+  heartRate   Int
+  weightKg    Float
+  notes       String?
+}
+
+model CareNote {
+  id          String    @id @default(uuid())
+  seniorId    String
+  senior      Senior    @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  caregiverId String
+  caregiver   Caregiver @relation(fields: [caregiverId], references: [id], onDelete: Cascade)
+  date        DateTime  @default(now())
+  content     String
+  aiSummary   String?
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  senderId  String
+  channel   String   // e.g., "family-mary", "staff-coordination"
+  content   String
+  timestamp DateTime @default(now())
+  senderName String
+  senderRole String
+}
+
+model Document {
+  id         String   @id @default(uuid())
+  seniorId   String
+  senior     Senior   @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  title      String
+  category   String   // DISCHARGE, CLINICAL, LAB, INSURANCE, PLAN
+  fileUrl    String?
+  uploadedAt DateTime @default(now())
+}
+
+model Payment {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  amount         Float
+  status         String       // PAID, PENDING, FAILED
+  plan           String       // Family, Basic Agency, Enterprise Agency
+  date           DateTime     @default(now())
+  invoiceNumber  String
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  action       String   // e.g., "MEDICATION_ADMINISTERED", "PLAN_UPDATED"
+  target       String   // Name or description of target item
+  performedById String
+  performedBy  User     @relation("UserAuditLogs", fields: [performedById], references: [id])
+  timestamp    DateTime @default(now())
+  details      String?
+}
